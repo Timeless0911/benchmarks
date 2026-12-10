@@ -29,19 +29,15 @@ jobs:
           npm ci --legacy-peer-deps --no-audit --no-fund
       - name: Check build outputs
         run: python3 check.py
-      - name: Measure clean builds, seven samples per configuration
-        run: python3 -u benchmark.py | tee timings.log
-      - name: Measure build stages and shared declaration emitter
-        run: python3 -u detail.py | tee detail.log
-      - name: Isolate semantic diagnostics and verify declaration bytes
-        run: python3 -u verify-emit.py | tee verification.log
+      - name: Compare declaration pipelines
+        run: python3 -u compare-paths.py | tee comparison.log
       - uses: actions/upload-artifact@v4
         with:
           name: leaflet-ci-timings
           path: |
             leaflet-geosearch/*.log
             leaflet-geosearch/artifacts-*.json
-            leaflet-geosearch/timings.json
+            leaflet-geosearch/comparison.json
             leaflet-geosearch/stages.json
             leaflet-geosearch/common.json
             leaflet-geosearch/verify-emit.json
