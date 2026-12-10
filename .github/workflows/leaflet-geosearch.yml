@@ -27,17 +27,12 @@ jobs:
           root=leaflet-geosearch-609d973aac03a2a5111cf40aa0a0d71583d30dce
           tar xzf "$RUNNER_TEMP/leaflet.tgz" --strip-components=1 "$root/src" "$root/typings" "$root/tsconfig.json" "$root/tsconfig.types.json"
           npm ci --legacy-peer-deps --no-audit --no-fund
-      - name: Check build outputs
-        run: python3 check.py
-      - name: Compare declaration pipelines
-        run: python3 -u compare-paths.py | tee comparison.log
+      - name: Compare JavaScript build stages
+        run: python3 -u js-build.py | tee js-build.log
       - uses: actions/upload-artifact@v4
         with:
-          name: leaflet-ci-timings
+          name: leaflet-ci-js-build
           path: |
-            leaflet-geosearch/*.log
-            leaflet-geosearch/artifacts-*.json
-            leaflet-geosearch/comparison.json
-            leaflet-geosearch/stages.json
-            leaflet-geosearch/common.json
-            leaflet-geosearch/verify-emit.json
+            leaflet-geosearch/js-build.json
+            leaflet-geosearch/js-build.log
+            leaflet-geosearch/environment.log
