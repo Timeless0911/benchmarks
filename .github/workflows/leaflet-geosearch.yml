@@ -27,12 +27,14 @@ jobs:
           root=leaflet-geosearch-609d973aac03a2a5111cf40aa0a0d71583d30dce
           tar xzf "$RUNNER_TEMP/leaflet.tgz" --strip-components=1 "$root/src" "$root/typings" "$root/tsconfig.json" "$root/tsconfig.types.json"
           npm ci --legacy-peer-deps --no-audit --no-fund
-      - name: Compare configuration and hook optimizations
-        run: python3 -u optimize-js.py | tee optimize-js.log
+      - name: Inspect intermediate modules before bundling
+        run: DTS=0 node node_modules/.bin/rslib build --config transform-overlap.mjs
+      - name: Compare PostCSS config discovery
+        run: python3 postcss-scan.py
       - uses: actions/upload-artifact@v4
         with:
-          name: leaflet-ci-optimize-js
+          name: leaflet-ci-overlap
           path: |
-            leaflet-geosearch/optimize-js.json
-            leaflet-geosearch/optimize-js.log
+            leaflet-geosearch/module-*.json
+            leaflet-geosearch/postcss-ab.json
             leaflet-geosearch/environment.log
