@@ -6,7 +6,7 @@ if (!child) {
  cp.fork=function(file,...args) {
    const c=fork.call(this,file,...args);
    if (/rsbuild-plugin-dts\/dist\/dts\.js$/.test(file)) {
-    log('fork',{worker:c.pid});
+    log('fork',{worker:c.pid,cache:m.getCompileCacheDir()??null});
     c.on('exit',(code,signal)=>log('child-exit',{worker:c.pid, code,signal}));
    }
    return c;
@@ -19,9 +19,13 @@ if (!child) {
    return send.call(this,message,...args);
  };
 }
-const load=m._extensions['.js'];
-m._extensions['.js']=function(mod,file) {
- if (!file.endsWith('/typescript/lib/typescript.js')) return load.apply(this,arguments);
- const start=performance.now();
- try{return load.apply(this,arguments);}finally{log('ts-loaded',{child,duration:performance.now()-start,cache:m.getCompileCacheDir()??null});}
-};
+if (child) {
+ const spawn=cp.spawn;
+ cp.spawn=function(file,args,...rest) {
+   const c=spawn.call(this,file,args,...rest);
+   if(args.includes('--emitDeclarationOnly'))
+     log('native-dts',{file,args,nativePid:c.pid,cache:m.getCompileCacheDir()??null});
+   return c;
+ };
+ m.syncBuiltinESMExports();
+}

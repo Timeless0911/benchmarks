@@ -7,7 +7,7 @@ paths = [Path('node_modules/@rslib/core/bin/rslib.js'), Path('node_modules/rsbui
 stock = {p:p.read_bytes() for p in paths}
 subprocess.run(['patch','-p1','-i','rslib-1.0.3-dts-cache.patch'],check=True)
 patch = {p:p.read_bytes() for p in paths}
-env = dict(os.environ, CI='false', FORMATS='esm', MINIFY='1', DTS='1')
+env = dict(os.environ, CI='false', FORMATS='esm', MINIFY='1', DTS='1', TSCONFIG='./tsconfig.types.ts7.json')
 for k in ('NODE_OPTIONS','NODE_COMPILE_CACHE','NODE_DISABLE_COMPILE_CACHE','RSLIB_DTS_CACHE_DIR','TRACE','NODE_V8_COVERAGE'):
     env.pop(k,None)
 ref, rows, probes = {}, [], []
@@ -35,12 +35,16 @@ def run(n, v, state, tmp, probe):
         assert names and sum(k.endswith('.d.ts') for k in names)==(26 if i<n else 0)
     if probe:
         events=[json.loads(s) for s in trace.read_text().splitlines()]
-        loads=[x for x in events if x['event']=='ts-loaded']
-        main,=[x for x in loads if not x['child']]
-        workers=[x for x in loads if x['child']]
-        assert main['cache'] and Path(main['cache']).is_relative_to(directory)
-        assert len({x['pid'] for x in workers})==n
-        assert all(x['cache']==(main['cache'] if v=='patch' else None) for x in workers)
+        forks=[x for x in events if x['event']=='fork']
+        workers=[x for x in events if x['event']=='native-dts']
+        assert len(forks)==len(workers)==n
+        assert {x['worker'] for x in forks}=={x['pid'] for x in workers}
+        assert len({x['nativePid'] for x in workers})==n
+        main_cache=forks[0]['cache']
+        assert main_cache and Path(main_cache).is_relative_to(directory)
+        assert all(x['cache']==main_cache for x in forks)
+        assert all(x['cache']==(main_cache if v=='patch' else None) for x in workers)
+        assert all(Path(x['file']).name=='tsc' and '@typescript' in Path(x['file']).parts for x in workers)
         done=[x['ms'] for x in events if x['event']=='dts-success']
         exits=[x['ms'] for x in events if x['event']=='child-exit']
         assert len(done)==len(exits)==n
