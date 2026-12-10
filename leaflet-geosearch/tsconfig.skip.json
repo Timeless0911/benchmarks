@@ -1,0 +1,1 @@
+{"extends":"./tsconfig.types.json","compilerOptions":{"skipLibCheck":true}}

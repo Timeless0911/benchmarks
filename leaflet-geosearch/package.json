@@ -1,0 +1,14 @@
+{
+  "name": "leaflet-geosearch",
+  "version": "3.6.1",
+  "private": true,
+  "devDependencies": {
+    "@rslib/core": "1.0.3",
+    "tsdown": "0.23.1",
+    "typescript": "5.9.3",
+    "@types/leaflet": "1.9.20",
+    "@types/google.maps": "3.58.1",
+    "leaflet": "1.9.4",
+    "@googlemaps/js-api-loader": "1.16.10"
+  }
+}
