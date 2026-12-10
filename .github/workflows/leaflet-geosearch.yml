@@ -27,12 +27,12 @@ jobs:
           root=leaflet-geosearch-609d973aac03a2a5111cf40aa0a0d71583d30dce
           tar xzf "$RUNNER_TEMP/leaflet.tgz" --strip-components=1 "$root/src" "$root/typings" "$root/tsconfig.json" "$root/tsconfig.types.json"
           npm ci --legacy-peer-deps --no-audit --no-fund
-      - name: Compare JavaScript build stages
-        run: python3 -u js-build.py | tee js-build.log
+      - name: Trace Rslib initialization
+        run: python3 -u js-internals.py | tee js-internals.log
       - uses: actions/upload-artifact@v4
         with:
-          name: leaflet-ci-js-build
+          name: leaflet-ci-js-internals
           path: |
-            leaflet-geosearch/js-build.json
-            leaflet-geosearch/js-build.log
+            leaflet-geosearch/js-internals.json
+            leaflet-geosearch/js-internals.log
             leaflet-geosearch/environment.log
