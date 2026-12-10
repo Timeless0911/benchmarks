@@ -4,7 +4,7 @@ export default {
   source: { entry: { geosearch:(process.env.BENCH_ENTRY || './src/index.ts') }, tsconfigPath:(process.env.TSCONFIG || './tsconfig.types.json') },
   lib: formats.map((format,i)=>({
     format, syntax:'es2016', umdName:'GeoSearch',
-    dts: dts && i===0,
+    dts: dts && i < Number(process.env.DTS_COUNT || 1),
     output:{ distPath:{root:(process.env.BENCH_OUT || 'out')+'/'+format},externals:format==='umd'?{leaflet:{root:'L',amd:'leaflet',commonjs:'leaflet',commonjs2:'leaflet'}}:['leaflet'] },
   })),
   performance:{buildCache:false,printFileSize:false},

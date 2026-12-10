@@ -1,0 +1,29 @@
+--- a/node_modules/@rslib/core/bin/rslib.js
++++ b/node_modules/@rslib/core/bin/rslib.js
+@@ -8,7 +8,10 @@
+ // Skip CI, where the cache is unlikely to be reused.
+ if (enableCompileCache && !isCI) {
+   try {
+-    enableCompileCache();
++    const { status, directory } = enableCompileCache();
++    if (status === nodeModule.constants.compileCacheStatus.ENABLED && directory) {
++      process.env.RSLIB_DTS_CACHE_DIR = directory;
++    }
+   } catch {
+     // ignore errors
+   }
+--- a/node_modules/rsbuild-plugin-dts/dist/index.js
++++ b/node_modules/rsbuild-plugin-dts/dist/index.js
+@@ -205,7 +205,11 @@
+                 }
+                 const jsExtension = extname(import.meta.filename);
+                 const childProcess = fork(join(import.meta.dirname, `./dts${jsExtension}`), [], {
+-                    stdio: 'inherit'
++                    stdio: 'inherit',
++                    env: {
++                        ...process.env,
++                        NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE ?? process.env.RSLIB_DTS_CACHE_DIR
++                    }
+                 });
+                 childProcesses.push(childProcess);
+                 childProcess.once('close', ()=>{

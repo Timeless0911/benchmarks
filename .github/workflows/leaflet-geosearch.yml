@@ -1,7 +1,7 @@
-name: Leaflet GeoSearch build benchmark
+name: Leaflet DTS compile cache benchmark
 on:
   push:
-    branches: [chenjiahan/leaflet-geosearch-ci-20261210]
+    branches: [timeless0911/leaflet-dts-compile-cache-ci]
 permissions:
   contents: read
 jobs:
@@ -27,14 +27,12 @@ jobs:
           root=leaflet-geosearch-609d973aac03a2a5111cf40aa0a0d71583d30dce
           tar xzf "$RUNNER_TEMP/leaflet.tgz" --strip-components=1 "$root/src" "$root/typings" "$root/tsconfig.json" "$root/tsconfig.types.json"
           npm ci --legacy-peer-deps --no-audit --no-fund
-      - name: Inspect intermediate modules before bundling
-        run: DTS=0 node node_modules/.bin/rslib build --config transform-overlap.mjs
-      - name: Compare PostCSS config discovery
-        run: python3 postcss-scan.py
+      - name: Compare default CI, cold and warm compile caches
+        run: python3 -u bench-dts-cache.py
       - uses: actions/upload-artifact@v4
         with:
-          name: leaflet-ci-overlap
+          name: leaflet-dts-cache
           path: |
-            leaflet-geosearch/module-*.json
-            leaflet-geosearch/postcss-ab.json
+            leaflet-geosearch/cache-results.json
+            leaflet-geosearch/cache-summary.md
             leaflet-geosearch/environment.log
