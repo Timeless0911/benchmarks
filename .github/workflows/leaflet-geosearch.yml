@@ -1,13 +1,13 @@
-name: Leaflet DTS compile cache benchmark
+name: DTS worker cache scaling
 on:
   push:
-    branches: [timeless0911/leaflet-dts-compile-cache-ci]
+    branches: [timeless0911/leaflet-dts-cache-worker-scaling]
 permissions:
   contents: read
 jobs:
   benchmark:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -27,12 +27,12 @@ jobs:
           root=leaflet-geosearch-609d973aac03a2a5111cf40aa0a0d71583d30dce
           tar xzf "$RUNNER_TEMP/leaflet.tgz" --strip-components=1 "$root/src" "$root/typings" "$root/tsconfig.json" "$root/tsconfig.types.json"
           npm ci --legacy-peer-deps --no-audit --no-fund
-      - name: Compare default CI, cold and warm compile caches
-        run: python3 -u bench-dts-cache.py
+      - name: Compare cold and warm builds with 1, 2, 4 or 8 DTS workers
+        run: python3 -u bench-cache-scaling.py
       - uses: actions/upload-artifact@v4
         with:
-          name: leaflet-dts-cache
+          name: leaflet-cache-scaling
           path: |
-            leaflet-geosearch/cache-results.json
-            leaflet-geosearch/cache-summary.md
+            leaflet-geosearch/scaling-results.json
+            leaflet-geosearch/scaling-summary.md
             leaflet-geosearch/environment.log
