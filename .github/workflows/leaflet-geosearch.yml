@@ -1,7 +1,7 @@
-name: Leaflet DTS compile cache benchmark
+name: Leaflet multi-lib DTS process benchmark
 on:
   push:
-    branches: [timeless0911/leaflet-dts-compile-cache-ci]
+    branches: [timeless0911/leaflet-multi-lib-dts-ci]
 permissions:
   contents: read
 jobs:
@@ -27,12 +27,12 @@ jobs:
           root=leaflet-geosearch-609d973aac03a2a5111cf40aa0a0d71583d30dce
           tar xzf "$RUNNER_TEMP/leaflet.tgz" --strip-components=1 "$root/src" "$root/typings" "$root/tsconfig.json" "$root/tsconfig.types.json"
           npm ci --legacy-peer-deps --no-audit --no-fund
-      - name: Compare default CI, cold and warm compile caches
-        run: python3 -u bench-dts-cache.py
+      - name: Compare one fork per DTS lib with the main process
+        run: python3 -u bench-multi-dts.py
       - uses: actions/upload-artifact@v4
         with:
-          name: leaflet-dts-cache
+          name: leaflet-multi-dts
           path: |
-            leaflet-geosearch/cache-results.json
-            leaflet-geosearch/cache-summary.md
+            leaflet-geosearch/multi-dts-results.json
+            leaflet-geosearch/multi-dts-summary.md
             leaflet-geosearch/environment.log
