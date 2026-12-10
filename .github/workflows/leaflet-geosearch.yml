@@ -22,7 +22,7 @@ jobs:
       - name: Record runner and fetch original inputs
         run: |
           set -eo pipefail
-          { uname -sm; node -v; npm -v; nproc; lscpu; cat /sys/fs/cgroup/cpu.max; } | tee environment.log
+          { uname -sm; node -v; npm -v; nproc; lscpu; } | tee environment.log
           curl -fsSL --retry 3 https://codeload.github.com/smeijer/leaflet-geosearch/tar.gz/609d973aac03a2a5111cf40aa0a0d71583d30dce -o "$RUNNER_TEMP/leaflet.tgz"
           root=leaflet-geosearch-609d973aac03a2a5111cf40aa0a0d71583d30dce
           tar xzf "$RUNNER_TEMP/leaflet.tgz" --strip-components=1 "$root/src" "$root/typings" "$root/tsconfig.json" "$root/tsconfig.types.json"
