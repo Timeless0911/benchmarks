@@ -1,7 +1,7 @@
-name: TS 7.1 RC full typecheck with Rslib PR 2096
+name: TS 7.1 RC declaration writer timings
 on:
   push:
-    branches: [timeless0911/ts71-pr2096-full-typecheck]
+    branches: [timeless0911/ts71-pr2096-writer-timing]
 permissions:
   contents: read
 jobs:
@@ -47,26 +47,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.1'
-      - name: Install locked bench dependencies and prepare both fixtures
-        working-directory: pr2096
-        run: |
-          for d in leaflet thousand; do
-            (cd "$d" && npm ci --legacy-peer-deps --no-audit --no-fund && test "$(node_modules/.bin/tsc --version)" = 'Version 7.1.1-rc')
-          done
-          (cd thousand && python3 prepare.py)
-          sha=609d973aac03a2a5111cf40aa0a0d71583d30dce
-          curl -fsSL --retry 3 "https://codeload.github.com/smeijer/leaflet-geosearch/tar.gz/$sha" -o "$RUNNER_TEMP/leaflet.tgz"
-          root="leaflet-geosearch-$sha"
-          tar xzf "$RUNNER_TEMP/leaflet.tgz" -C leaflet --strip-components=1 "$root/src" "$root/typings" "$root/tsconfig.json" "$root/tsconfig.types.json"
-      - name: Full typecheck on Leaflet GeoSearch
-        working-directory: pr2096/leaflet
-        run: python3 -u ../measure.py
-      - name: Full typecheck on 1000 TS files
-        if: success() || failure()
+      - name: Measure declaration writing and clean CLI runs
         working-directory: pr2096/thousand
-        run: python3 -u ../measure.py
+        run: |
+          npm ci --legacy-peer-deps --no-audit --no-fund
+          test "$(node_modules/.bin/tsc --version)" = 'Version 7.1.1-rc'
+          python3 prepare.py
+          python3 -u ../writer.py
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: ts71-pr2096-measurements
-          path: pr2096/*/results.json
+          name: writer-timings
+          path: pr2096/thousand/writer.json
