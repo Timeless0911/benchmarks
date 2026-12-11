@@ -17,45 +17,20 @@ shutil.rmtree(core/'dist')
 shutil.copytree(variants/'base/core',core/'dist')
 shutil.copyfile(variants/'base/rslib.js',core/'bin/rslib.js')
 shutil.rmtree(plugin/'dist')
-modes=['sync','async4','cbBridge','cbDirect']
+modes=['sync','async4','async8','async16','async32']
 cases=modes+['trace-'+m for m in modes]
 for case in cases:
     sync=case.endswith('sync')
     trace=case.startswith('trace-')
     dst=plugin/('dist-'+case)
     shutil.copytree(variants/('base' if sync else 'pr')/'plugin-dts',dst)
-    if 'cb' in case:
+    if not sync:
+        limit=int(case.split('async')[-1])
         helper=dst/'e.js'
         js=helper.read_text()
-        old='await promises.writeFile(file, contents);'
+        old='Math.min(files.size, availableParallelism(), 4)'
         assert js.count(old)==1
-        if case.endswith('cbBridge'):
-            js=js.replace(old,"""await new Promise((resolve, reject) => {
-                node_fs.writeFile(file, contents, error => error ? reject(error) : resolve());
-            });""")
-        else:
-            # Keep the PR's directory cache, lane count and allSettled error drain.
-            start=js.index('}, async ()=>{',js.index('async function writeOutputFiles(files)'))
-            end=js.index('    try {',start)
-            js=js[:start]+"""}, () => new Promise((resolve, reject) => {
-            function next(error) {
-                if (error) { stopped = true; reject(error); return; }
-                if (stopped) { resolve(); return; }
-                const item = entries.next();
-                if (item.done) { resolve(); return; }
-                const [file, contents] = item.value;
-                const dir = dirname(file);
-                let ready = directories.get(dir);
-                if (!ready) {
-                    ready = promises.mkdir(dir, {recursive: true});
-                    directories.set(dir, ready);
-                }
-                ready.then(() => node_fs.writeFile(file, contents, next)).catch(next);
-            }
-            next();
-        }));
-""" + js[end:]
-        helper.write_text(js)
+        helper.write_text(js.replace(old, f'Math.min(files.size, {limit})'))
     if not trace: continue
     f=dst/'apiNew.js'
     code=f.read_text()
@@ -81,49 +56,39 @@ def run(case):
     assert len(m)==int(case.startswith('trace-')),proc.stdout
     if m: assert int(m[0][1])==1000
     return dict(cli=wall,writer=float(m[0][0]) if m else None)
-current='1000B'
-def select(size):
-    global current
-    if current!=size:
-        P('src').rename('src-'+current)
-        P('src-'+size).rename('src')
-        current=size
-metadata={}
-sizes=('compact','1000B')
-for size in sizes:
-    select(size)
-    digest=None
-    for case in cases:
-        run(case)
-        files=sorted(P('dist').rglob('*.d.ts'))
-        assert len(files)==1000
-        bs=[p.stat().st_size for p in files]
-        if size=='1000B': assert set(bs)=={1000}
-        h=hashlib.sha256()
-        for p in files: h.update(str(p).encode()+b'\0'+p.read_bytes()+b'\0')
-        if digest is None: digest=h.hexdigest()
-        assert digest==h.hexdigest()
-    metadata[size]=dict(totalBytes=sum(bs),minBytes=min(bs),medianBytes=statistics.median(bs),maxBytes=max(bs),sha256=digest)
-print('FILES',json.dumps(metadata),flush=True)
-rows={size:[] for size in sizes}
-for i in range(16):
-    j=i%len(cases)
-    order=cases[j:]+cases[:j]
-    if (i//len(cases))%2: order=order[::-1]
-    for size in (sizes if i%2==0 else sizes[::-1]):
-        select(size)
-        rows[size].append({c:run(c) for c in order})
+digest=None
+for c in cases:
+    run(c)
+    files=sorted(P('dist').rglob('*.d.ts'))
+    assert len(files)==1000
+    sizes=[p.stat().st_size for p in files]
+    assert set(sizes)=={1000}
+    h=hashlib.sha256()
+    for p in files: h.update(str(p).encode()+b'\0'+p.read_bytes()+b'\0')
+    if digest is None: digest=h.hexdigest()
+    assert digest==h.hexdigest()
+print('FILES',len(sizes),sum(sizes),statistics.median(sizes),max(sizes),flush=True)
+# Rotate and reverse position-balanced orders across rounds.
+rows=[]
+# Each of the 10 cases occupies every position twice; reverse the second cycle.
+offsets=[0,1,9,2,8,3,7,4,6,5]
+for i in range(20):
+    order=[cases[(n+i)%len(cases)] for n in offsets]
+    if i>=10: order.reverse()
+    rows.append({c:run(c) for c in order})
 med=statistics.median
-out={}
-for size,samples in rows.items():
-    summary={c:{k:med(r[c][k] for r in samples) for k in ('cli','writer') if samples[0][c][k] is not None} for c in cases}
-    paired={}
-    for mode in ('cbDirect','cbBridge'):
-        for baseline in ('async4','sync'):
-            for metric in ('cli','writer'):
-                prefix='trace-' if metric=='writer' else ''
-                ds=[r[prefix+mode][metric]-r[prefix+baseline][metric] for r in samples]
-                paired[mode+'-'+baseline+'-'+metric]={'median':med(ds),'positive':sum(d>0 for d in ds)}
-    print('RESULT',size,json.dumps(summary),json.dumps(paired),flush=True)
-    out[size]=dict(summaryMs=summary,paired=paired,samplesMs=samples,metadata=metadata[size])
-P('writer.json').write_text(json.dumps(out,indent=2))
+def summarize(values):
+    q=statistics.quantiles(values,n=4,method='inclusive')
+    return dict(median=round(med(values),3),q1=round(q[0],3),q3=round(q[2],3))
+summary={}
+for mode in modes:
+    result={}
+    for metric in ('writer','cli'):
+        prefix='trace-' if metric=='writer' else ''
+        values=[r[prefix+mode][metric] for r in rows]
+        ds=[v-r[prefix+'sync'][metric] for v,r in zip(values,rows)]
+        result[metric]=summarize(values)
+        result[metric].update(pairedDiffMs=round(med(ds),3),fasterRounds=sum(d<0 for d in ds))
+    summary[mode]=result
+print('SUMMARY',json.dumps(summary),flush=True)
+P('writer.json').write_text(json.dumps(dict(summary=summary,samples=rows,sha256=digest,totalBytes=sum(sizes),rounds=len(rows)),indent=2))

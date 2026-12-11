@@ -1,12 +1,16 @@
-name: macOS arm64 declaration writer benchmark
+name: Declaration writer concurrency on macOS and Linux
 on:
   push:
-    branches: [timeless0911/ts71-pr2096-macos-write]
+    branches: [timeless0911/ts71-pr2096-ci-concurrency]
 permissions:
   contents: read
 jobs:
   benchmark:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -47,13 +51,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.1'
-      - name: Record macOS runner and effective writer concurrency
+      - name: Record benchmark runner
         run: |
-          sw_vers
-          uname -m
-          sysctl -n machdep.cpu.brand_string
-          node -e "const os = require('node:os'); console.log('BENCH_RUNNER', JSON.stringify({arch:process.arch,model:os.cpus()[0].model,cpus:os.availableParallelism(),concurrency:Math.min(4,os.availableParallelism()),node:process.version}))"
-          diskutil info / | grep -E 'File System Personality|Type \(Bundle\)' || true
+          if [ "$RUNNER_OS" = macOS ]; then sw_vers; else cat /etc/os-release; fi
+          node -e "const os=require('node:os');console.log('BENCH_RUNNER', JSON.stringify({platform:process.platform,arch:process.arch,cpu:os.cpus()[0].model,cpus:os.availableParallelism(),node:process.version,libuv:process.versions.uv,uvThreadpool:process.env.UV_THREADPOOL_SIZE ?? 'default'}))"
       - name: Measure declaration writing and clean CLI runs
         working-directory: pr2096/thousand
         run: |
@@ -64,5 +65,5 @@ jobs:
           python3 -u ../writer.py
       - uses: actions/upload-artifact@v4
         with:
-          name: writer-timings
+          name: writer-timings-${{ matrix.os }}
           path: pr2096/thousand/writer.json
