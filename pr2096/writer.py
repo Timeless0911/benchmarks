@@ -17,7 +17,7 @@ shutil.rmtree(core/'dist')
 shutil.copytree(variants/'base/core',core/'dist')
 shutil.copyfile(variants/'base/rslib.js',core/'bin/rslib.js')
 shutil.rmtree(plugin/'dist')
-modes=['sync','async4','async8','async16','async32']
+modes=['sync','async4','async8','async16','async32','allFiles']
 cases=modes+['trace-'+m for m in modes]
 for case in cases:
     sync=case.endswith('sync')
@@ -25,12 +25,36 @@ for case in cases:
     dst=plugin/('dist-'+case)
     shutil.copytree(variants/('base' if sync else 'pr')/'plugin-dts',dst)
     if not sync:
-        limit=int(case.split('async')[-1])
         helper=dst/'e.js'
         js=helper.read_text()
-        old='Math.min(files.size, availableParallelism(), 4)'
-        assert js.count(old)==1
-        helper.write_text(js.replace(old, f'Math.min(files.size, {limit})'))
+        if case.endswith('allFiles'):
+            begin=js.index('async function writeOutputFiles(files) {')
+            end=js.index('\n}',begin)+2
+            js=js[:begin]+"""async function writeOutputFiles(files) {
+    const directories = new Map();
+    const jobs = Array.from(files, async ([file, contents]) => {
+        const dir = dirname(file);
+        let ready = directories.get(dir);
+        if (!ready) {
+            ready = promises.mkdir(dir, {recursive: true});
+            directories.set(dir, ready);
+        }
+        await ready;
+        await promises.writeFile(file, contents);
+    });
+    try {
+        await Promise.all(jobs);
+    } catch (error) {
+        await Promise.allSettled(jobs);
+        throw error;
+    }
+}"""+js[end:]
+        else:
+            limit=int(case.split('async')[-1])
+            old='Math.min(files.size, availableParallelism(), 4)'
+            assert js.count(old)==1
+            js=js.replace(old, f'Math.min(files.size, {limit})')
+        helper.write_text(js)
     if not trace: continue
     f=dst/'apiNew.js'
     code=f.read_text()
@@ -43,7 +67,7 @@ for case in cases:
     code=code.replace(end,'console.log("WALL_WRITER_MS", performance.now() - writerStart, outputFiles.size);\n        '+end)
     f.write_text(code)
 env=dict(os.environ,CI='true',NODE_DISABLE_COMPILE_CACHE='1',NO_COLOR='1')
-def run(case):
+def run(case,probe=False):
     link=plugin/'dist'
     link.unlink(missing_ok=True)
     link.symlink_to('dist-'+case,target_is_directory=True)
@@ -55,7 +79,34 @@ def run(case):
     m=re.findall(r'WALL_WRITER_MS ([\d.]+) (\d+)',proc.stdout)
     assert len(m)==int(case.startswith('trace-')),proc.stdout
     if m: assert int(m[0][1])==1000
+    if probe:
+        peak=re.findall(r'PENDING_PEAK (\d+)',proc.stdout)
+        assert len(peak)==1,proc.stdout
+        return int(peak[0])
     return dict(cli=wall,writer=float(m[0][0]) if m else None)
+# Count unresolved writeFile calls in separate, untimed validation builds.
+peaks={'sync':1}
+failed={}
+for mode in modes[1:]:
+    helper=plugin/('dist-'+mode)/'e.js'
+    js=helper.read_text()
+    start='async function writeOutputFiles(files) {'
+    call='await promises.writeFile(file, contents);'
+    assert js.count(start)==js.count(call)==1
+    temp=js.replace(start,start+'\n    let pending=0, peak=0;')
+    temp=temp.replace(call, 'peak=Math.max(peak,++pending); try {'+call+'} finally {--pending;}')
+    end=temp.index('\n}',temp.index(start))
+    helper.write_text(temp[:end]+'\n    console.log("PENDING_PEAK", peak);'+temp[end:])
+    try:
+        peaks[mode]=run(mode,probe=True)
+    except AssertionError as e:
+        if mode!='allFiles' or 'EMFILE' not in str(e): raise
+        failed[mode]='EMFILE'
+    finally:
+        helper.write_text(js)
+modes=[m for m in modes if m not in failed]
+cases=modes+['trace-'+m for m in modes]
+print('PEAKS',peaks,'FAILED',failed,flush=True)
 digest=None
 for c in cases:
     run(c)
@@ -70,11 +121,12 @@ for c in cases:
 print('FILES',len(sizes),sum(sizes),statistics.median(sizes),max(sizes),flush=True)
 # Rotate and reverse position-balanced orders across rounds.
 rows=[]
-# Each of the 10 cases occupies every position twice; reverse the second cycle.
-offsets=[0,1,9,2,8,3,7,4,6,5]
-for i in range(20):
+# Balance all build positions, then repeat in reverse order.
+n=len(cases)
+offsets=[0]+[v for i in range(1,n//2) for v in (i,n-i)]+[n//2]
+for i in range(2*n):
     order=[cases[(n+i)%len(cases)] for n in offsets]
-    if i>=10: order.reverse()
+    if i>=n: order.reverse()
     rows.append({c:run(c) for c in order})
 med=statistics.median
 def summarize(values):
@@ -91,4 +143,4 @@ for mode in modes:
         result[metric].update(pairedDiffMs=round(med(ds),3),fasterRounds=sum(d<0 for d in ds))
     summary[mode]=result
 print('SUMMARY',json.dumps(summary),flush=True)
-P('writer.json').write_text(json.dumps(dict(summary=summary,samples=rows,sha256=digest,totalBytes=sum(sizes),rounds=len(rows)),indent=2))
+P('writer.json').write_text(json.dumps(dict(summary=summary,peaks=peaks,failed=failed,samples=rows,sha256=digest,totalBytes=sum(sizes),rounds=len(rows)),indent=2))

@@ -1,7 +1,7 @@
-name: Declaration writer concurrency on macOS and Linux
+name: Bounded vs all-file declaration writes
 on:
   push:
-    branches: [timeless0911/ts71-pr2096-ci-concurrency]
+    branches: [timeless0911/ts71-pr2096-ci-all-files]
 permissions:
   contents: read
 jobs:
@@ -54,6 +54,7 @@ jobs:
       - name: Record benchmark runner
         run: |
           if [ "$RUNNER_OS" = macOS ]; then sw_vers; else cat /etc/os-release; fi
+          ulimit -n
           node -e "const os=require('node:os');console.log('BENCH_RUNNER', JSON.stringify({platform:process.platform,arch:process.arch,cpu:os.cpus()[0].model,cpus:os.availableParallelism(),node:process.version,libuv:process.versions.uv,uvThreadpool:process.env.UV_THREADPOOL_SIZE ?? 'default'}))"
       - name: Measure declaration writing and clean CLI runs
         working-directory: pr2096/thousand
