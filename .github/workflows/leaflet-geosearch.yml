@@ -1,12 +1,12 @@
-name: Callback versus promise declaration writes
+name: macOS arm64 declaration writer benchmark
 on:
   push:
-    branches: [timeless0911/ts71-pr2096-callback-write]
+    branches: [timeless0911/ts71-pr2096-macos-write]
 permissions:
   contents: read
 jobs:
   benchmark:
-    runs-on: ubuntu-latest
+    runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -47,6 +47,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.1'
+      - name: Record macOS runner and effective writer concurrency
+        run: |
+          sw_vers
+          uname -m
+          sysctl -n machdep.cpu.brand_string
+          node -e "const os = require('node:os'); console.log('BENCH_RUNNER', JSON.stringify({arch:process.arch,model:os.cpus()[0].model,cpus:os.availableParallelism(),concurrency:Math.min(4,os.availableParallelism()),node:process.version}))"
+          diskutil info / | grep -E 'File System Personality|Type \(Bundle\)' || true
       - name: Measure declaration writing and clean CLI runs
         working-directory: pr2096/thousand
         run: |
