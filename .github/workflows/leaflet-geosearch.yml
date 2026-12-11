@@ -1,49 +1,13 @@
-name: Rslib default declaration extension, 1000 files
+name: Full typecheck on 1000 TypeScript files
 on:
   push:
-    branches: [timeless0911/rslib-default-dts-1000]
+    branches: [timeless0911/rslib-tsdown-full-dts-1000]
 permissions:
   contents: read
 jobs:
-  tests:
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: web-infra-dev/rslib
-          ref: 314f8df282333a9c51290112ec611cc959758fea
-          path: upstream
-          persist-credentials: false
-      - name: Apply isolated source change
-        working-directory: upstream
-        run: git apply ../dts1000/early-return.patch && git diff --check && git diff --stat
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '26'
-      - name: Install upstream pnpm version
-        run: npm install --global pnpm@12.26.0
-      - name: Install locked upstream dependencies
-        working-directory: upstream
-        run: pnpm install --frozen-lockfile
-      - name: Build patched upstream packages
-        working-directory: upstream
-        run: pnpm run build
-      - name: DTS unit tests
-        working-directory: upstream
-        run: pnpm exec rstest run --project unit-dts
-      - name: TS7 executable and isolated DTS integration tests
-        working-directory: upstream
-        run: pnpm exec rstest run --project integration dts-ts7-executable dts/isolated redirect/dtsIsolated redirect/dtsTs7
   benchmark:
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    defaults:
-      run:
-        working-directory: dts1000/bench
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,14 +15,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.1'
-      - run: npm ci --legacy-peer-deps --no-audit --no-fund
-      - name: Record runner
-        run: lscpu > runner.txt
-      - name: Compare original and early return through CLI exit
-        run: python3 -u measure.py
+      - name: Install locked dependencies
+        working-directory: full1000
+        run: |
+          for v in 7.0.2 7.1.1-rc; do
+            cp *.mjs compare.py "$v/"
+            (cd "$v" && npm ci --legacy-peer-deps --no-audit --no-fund)
+          done
+      - name: Check and benchmark TS 7.0.2
+        working-directory: full1000/7.0.2
+        run: python3 -u compare.py
+      - name: Check and benchmark TS 7.1.1-rc
+        working-directory: full1000/7.1.1-rc
+        run: python3 -u compare.py
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: dts1000-measurements
-          path: |
-            dts1000/bench/results.json
-            dts1000/bench/runner.txt
+          name: measurements
+          path: full1000/*/results.json

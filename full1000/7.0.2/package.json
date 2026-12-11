@@ -1,0 +1,1 @@
+{"name":"full-typecheck-bench","version":"1.0.0","private":true,"type":"module","devDependencies":{"@rslib/core":"1.1.2","tsdown":"0.23.10","typescript":"7.0.2"}}
