@@ -1,7 +1,7 @@
-name: Full typecheck on 1000 TypeScript files
+name: TS 7.1 RC full typecheck with Rslib PR 2096
 on:
   push:
-    branches: [timeless0911/rslib-tsdown-full-dts-1000]
+    branches: [timeless0911/ts71-pr2096-full-typecheck]
 permissions:
   contents: read
 jobs:
@@ -12,24 +12,61 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: web-infra-dev/rslib
+          ref: f438058f5e682453ac090b7df5f8ee6ccac418da
+          fetch-depth: 0
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - name: Build both revisions from their source
+        working-directory: upstream
+        run: |
+          set -eu
+          npm install --global pnpm@12.26.0
+          head=$(git rev-parse HEAD)
+          base=1a85b025e35aa8b174dc8b68e661a50bb8ee984b
+          git merge-base --is-ancestor "$base" "$head"
+          git diff --stat "$base" "$head"
+          git diff --exit-code "$base" "$head" -- pnpm-lock.yaml packages/core
+          git checkout --detach "$base"
+          pnpm install --frozen-lockfile
+          for variant in base pr; do
+            if [ "$variant" = pr ]; then git checkout --detach "$head"; fi
+            pnpm run build
+            dest="$RUNNER_TEMP/variants/$variant"
+            mkdir -p "$dest"
+            cp -a packages/core/dist "$dest/core"
+            cp -a packages/plugin-dts/dist "$dest/plugin-dts"
+            cp packages/core/bin/rslib.js "$dest/rslib.js"
+          done
+          echo "VARIANTS=$RUNNER_TEMP/variants" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.1'
-      - name: Install locked dependencies
-        working-directory: full1000
+      - name: Install locked bench dependencies and prepare both fixtures
+        working-directory: pr2096
         run: |
-          for v in 7.0.2 7.1.1-rc; do
-            cp *.mjs compare.py "$v/"
-            (cd "$v" && npm ci --legacy-peer-deps --no-audit --no-fund)
+          for d in leaflet thousand; do
+            (cd "$d" && npm ci --legacy-peer-deps --no-audit --no-fund && test "$(node_modules/.bin/tsc --version)" = 'Version 7.1.1-rc')
           done
-      - name: Check and benchmark TS 7.0.2
-        working-directory: full1000/7.0.2
-        run: python3 -u compare.py
-      - name: Check and benchmark TS 7.1.1-rc
-        working-directory: full1000/7.1.1-rc
-        run: python3 -u compare.py
+          (cd thousand && python3 prepare.py)
+          sha=609d973aac03a2a5111cf40aa0a0d71583d30dce
+          curl -fsSL --retry 3 "https://codeload.github.com/smeijer/leaflet-geosearch/tar.gz/$sha" -o "$RUNNER_TEMP/leaflet.tgz"
+          root="leaflet-geosearch-$sha"
+          tar xzf "$RUNNER_TEMP/leaflet.tgz" -C leaflet --strip-components=1 "$root/src" "$root/typings" "$root/tsconfig.json" "$root/tsconfig.types.json"
+      - name: Full typecheck on Leaflet GeoSearch
+        working-directory: pr2096/leaflet
+        run: python3 -u ../measure.py
+      - name: Full typecheck on 1000 TS files
+        if: success() || failure()
+        working-directory: pr2096/thousand
+        run: python3 -u ../measure.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: measurements
-          path: full1000/*/results.json
+          name: ts71-pr2096-measurements
+          path: pr2096/*/results.json
