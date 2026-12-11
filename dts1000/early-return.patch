@@ -1,0 +1,11 @@
+--- a/packages/plugin-dts/src/utils.ts
++++ b/packages/plugin-dts/src/utils.ts
+@@ -846,7 +846,7 @@
+   bundle: boolean,
+   hasDeclarationMap = false,
+ ): Promise<void> {
+-  if (bundle) {
++  if (bundle || dtsExtension === '.d.ts') {
+     return;
+   }
+ 

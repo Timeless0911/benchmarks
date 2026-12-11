@@ -1,39 +1,66 @@
-name: Rslib TS7 declaration write concurrency
+name: Rslib default declaration extension, 1000 files
 on:
   push:
-    branches: [timeless0911/leaflet-ts7-write-concurrency]
+    branches: [timeless0911/rslib-default-dts-1000]
 permissions:
   contents: read
 jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: web-infra-dev/rslib
+          ref: 314f8df282333a9c51290112ec611cc959758fea
+          path: upstream
+          persist-credentials: false
+      - name: Apply isolated source change
+        working-directory: upstream
+        run: git apply ../dts1000/early-return.patch && git diff --check && git diff --stat
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 12.26.0
+          run_install: false
+      - name: Install locked upstream dependencies
+        working-directory: upstream
+        run: pnpm install --frozen-lockfile
+      - name: Build patched upstream packages
+        working-directory: upstream
+        run: pnpm run build
+      - name: DTS unit tests
+        working-directory: upstream
+        run: pnpm exec rstest run --project unit-dts
+      - name: TS7 executable and isolated DTS integration tests
+        working-directory: upstream
+        run: pnpm exec rstest run --project integration dts-ts7-executable dts/isolated redirect/dtsIsolated redirect/dtsTs7
   benchmark:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 40
     defaults:
       run:
-        shell: bash
-        working-directory: leaflet-geosearch
+        working-directory: dts1000/bench
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 24.22.1
-      - name: Record runner and fetch original inputs
-        run: |
-          set -eo pipefail
-          { uname -sm; node -v; npm -v; nproc; lscpu; } | tee environment.log
-          curl -fsSL --retry 3 https://codeload.github.com/smeijer/leaflet-geosearch/tar.gz/609d973aac03a2a5111cf40aa0a0d71583d30dce -o "$RUNNER_TEMP/leaflet.tgz"
-          root=leaflet-geosearch-609d973aac03a2a5111cf40aa0a0d71583d30dce
-          tar xzf "$RUNNER_TEMP/leaflet.tgz" --strip-components=1 "$root/src" "$root/typings" "$root/tsconfig.json" "$root/tsconfig.types.json"
-          npm ci --legacy-peer-deps --no-audit --no-fund
-          node_modules/.bin/tsc --version | tee -a environment.log
-          test "$(node_modules/.bin/tsc --version)" = "Version 7.0.2"
-      - name: Compare original, batched concurrent and serial declaration writes
-        run: python3 -u writes.py
+          node-version: '24.22.1'
+      - run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - name: Record runner
+        run: lscpu > runner.txt
+      - name: Compare original and early return through CLI exit
+        run: python3 -u measure.py
       - uses: actions/upload-artifact@v4
         with:
-          name: ts7-write-concurrency
+          name: dts1000-measurements
           path: |
-            leaflet-geosearch/write-results.json
-            leaflet-geosearch/environment.log
+            dts1000/bench/results.json
+            dts1000/bench/runner.txt
