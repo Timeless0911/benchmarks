@@ -1,7 +1,7 @@
-name: TS 7.1 RC declaration writer timings
+name: Declaration writer timings by file size
 on:
   push:
-    branches: [timeless0911/ts71-pr2096-writer-timing]
+    branches: [timeless0911/ts71-pr2096-writer-1000-bytes]
 permissions:
   contents: read
 jobs:
@@ -53,6 +53,7 @@ jobs:
           npm ci --legacy-peer-deps --no-audit --no-fund
           test "$(node_modules/.bin/tsc --version)" = 'Version 7.1.1-rc'
           python3 prepare.py
+          python3 -u ../prepare-bytes.py
           python3 -u ../writer.py
       - uses: actions/upload-artifact@v4
         with:

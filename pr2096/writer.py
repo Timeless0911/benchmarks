@@ -57,32 +57,46 @@ def run(case):
     assert len(m)==int(case.startswith('trace-')),proc.stdout
     if m: assert int(m[0][1])==1000
     return dict(cli=wall,writer=float(m[0][0]) if m else None)
-digest=None
-for c in cases:
-    run(c)
-    files=sorted(P('dist').rglob('*.d.ts'))
-    assert len(files)==1000
-    sizes=[p.stat().st_size for p in files]
-    h=hashlib.sha256()
-    for p in files: h.update(str(p).encode()+b'\0'+p.read_bytes()+b'\0')
-    if digest is None: digest=h.hexdigest()
-    assert digest==h.hexdigest()
-print('FILES',len(sizes),sum(sizes),statistics.median(sizes),max(sizes),flush=True)
-# Rotate and reverse position-balanced orders across rounds.
-rows=[]
+current='1000B'
+def select(size):
+    global current
+    if current!=size:
+        P('src').rename('src-'+current)
+        P('src-'+size).rename('src')
+        current=size
+metadata={}
+sizes=('compact','1000B')
+for size in sizes:
+    select(size)
+    digest=None
+    for case in cases:
+        run(case)
+        files=sorted(P('dist').rglob('*.d.ts'))
+        assert len(files)==1000
+        bs=[p.stat().st_size for p in files]
+        if size=='1000B': assert set(bs)=={1000}
+        h=hashlib.sha256()
+        for p in files: h.update(str(p).encode()+b'\0'+p.read_bytes()+b'\0')
+        if digest is None: digest=h.hexdigest()
+        assert digest==h.hexdigest()
+    metadata[size]=dict(totalBytes=sum(bs),minBytes=min(bs),medianBytes=statistics.median(bs),maxBytes=max(bs),sha256=digest)
+print('FILES',json.dumps(metadata),flush=True)
+rows={size:[] for size in sizes}
 for i in range(20):
     j=i%5
     order=cases[j:]+cases[:j]
     if (i//5)%2: order=order[::-1]
-    rows.append({c:run(c) for c in order})
+    for size in (sizes if i%2==0 else sizes[::-1]):
+        select(size)
+        rows[size].append({c:run(c) for c in order})
 med=statistics.median
-summary={c:{k:med([r[c][k] for r in rows]) for k in ('cli','writer') if rows[0][c][k] is not None} for c in cases}
-def paired(a,b,k):
-    ds=[r[a][k]-r[b][k] for r in rows]
-    rng=random.Random(7)
-    boot=sorted(med(rng.choices(ds,k=len(ds))) for _ in range(10000))
-    return dict(median=med(ds),positive=sum(d>0 for d in ds),interval=[boot[250],boot[9749]])
-diffs=dict(cleanCli4MinusSync=paired('async4','sync','cli'),writer4MinusSync=paired('trace-async4','trace-sync','writer'),writer1Minus4=paired('trace-async1','trace-async4','writer'))
-print('SUMMARY',json.dumps(summary),flush=True)
-print('DIFFS',json.dumps(diffs),flush=True)
-P('writer.json').write_text(json.dumps(dict(summary=summary,diffs=diffs,samples=rows,sha256=digest,totalBytes=sum(sizes),medianBytes=med(sizes)),indent=2))
+out={}
+for size,samples in rows.items():
+    summary={c:{k:med(r[c][k] for r in samples) for k in ('cli','writer') if samples[0][c][k] is not None} for c in cases}
+    paired={}
+    for name,a,b,metric in [('cli4MinusSync','async4','sync','cli'),('writer4MinusSync','trace-async4','trace-sync','writer')]:
+        ds=[r[a][metric]-r[b][metric] for r in samples]
+        paired[name]={'median':med(ds),'positive':sum(d>0 for d in ds)}
+    print('RESULT',size,json.dumps(summary),json.dumps(paired),flush=True)
+    out[size]=dict(summaryMs=summary,paired=paired,samplesMs=samples,metadata=metadata[size])
+P('writer.json').write_text(json.dumps(out,indent=2))
