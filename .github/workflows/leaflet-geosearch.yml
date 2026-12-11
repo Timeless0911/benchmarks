@@ -1,7 +1,7 @@
-name: Declaration writer timings by file size
+name: Callback versus promise declaration writes
 on:
   push:
-    branches: [timeless0911/ts71-pr2096-writer-1000-bytes]
+    branches: [timeless0911/ts71-pr2096-callback-write]
 permissions:
   contents: read
 jobs:

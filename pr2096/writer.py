@@ -17,12 +17,45 @@ shutil.rmtree(core/'dist')
 shutil.copytree(variants/'base/core',core/'dist')
 shutil.copyfile(variants/'base/rslib.js',core/'bin/rslib.js')
 shutil.rmtree(plugin/'dist')
-cases=['sync','async4','trace-sync','trace-async4','trace-async1']
+modes=['sync','async4','cbBridge','cbDirect']
+cases=modes+['trace-'+m for m in modes]
 for case in cases:
     sync=case.endswith('sync')
     trace=case.startswith('trace-')
     dst=plugin/('dist-'+case)
     shutil.copytree(variants/('base' if sync else 'pr')/'plugin-dts',dst)
+    if 'cb' in case:
+        helper=dst/'e.js'
+        js=helper.read_text()
+        old='await promises.writeFile(file, contents);'
+        assert js.count(old)==1
+        if case.endswith('cbBridge'):
+            js=js.replace(old,"""await new Promise((resolve, reject) => {
+                node_fs.writeFile(file, contents, error => error ? reject(error) : resolve());
+            });""")
+        else:
+            # Keep the PR's directory cache, lane count and allSettled error drain.
+            start=js.index('}, async ()=>{',js.index('async function writeOutputFiles(files)'))
+            end=js.index('    try {',start)
+            js=js[:start]+"""}, () => new Promise((resolve, reject) => {
+            function next(error) {
+                if (error) { stopped = true; reject(error); return; }
+                if (stopped) { resolve(); return; }
+                const item = entries.next();
+                if (item.done) { resolve(); return; }
+                const [file, contents] = item.value;
+                const dir = dirname(file);
+                let ready = directories.get(dir);
+                if (!ready) {
+                    ready = promises.mkdir(dir, {recursive: true});
+                    directories.set(dir, ready);
+                }
+                ready.then(() => node_fs.writeFile(file, contents, next)).catch(next);
+            }
+            next();
+        }));
+""" + js[end:]
+        helper.write_text(js)
     if not trace: continue
     f=dst/'apiNew.js'
     code=f.read_text()
@@ -34,15 +67,6 @@ for case in cases:
     code=code.replace(key,'const writerStart = performance.now();\n        '+key)
     code=code.replace(end,'console.log("WALL_WRITER_MS", performance.now() - writerStart, outputFiles.size);\n        '+end)
     f.write_text(code)
-    if case.endswith('async1'):
-        matches=0
-        for helper in dst.glob('*.js'):
-            txt=helper.read_text()
-            txt,n=re.subn(r'Math\.min\(files\.size,\s*availableParallelism\(\),\s*4\)', '1', txt)
-            if n: helper.write_text(txt)
-            matches+=n
-        assert matches==1,matches
-
 env=dict(os.environ,CI='true',NODE_DISABLE_COMPILE_CACHE='1',NO_COLOR='1')
 def run(case):
     link=plugin/'dist'
@@ -82,10 +106,10 @@ for size in sizes:
     metadata[size]=dict(totalBytes=sum(bs),minBytes=min(bs),medianBytes=statistics.median(bs),maxBytes=max(bs),sha256=digest)
 print('FILES',json.dumps(metadata),flush=True)
 rows={size:[] for size in sizes}
-for i in range(20):
-    j=i%5
+for i in range(16):
+    j=i%len(cases)
     order=cases[j:]+cases[:j]
-    if (i//5)%2: order=order[::-1]
+    if (i//len(cases))%2: order=order[::-1]
     for size in (sizes if i%2==0 else sizes[::-1]):
         select(size)
         rows[size].append({c:run(c) for c in order})
@@ -94,9 +118,12 @@ out={}
 for size,samples in rows.items():
     summary={c:{k:med(r[c][k] for r in samples) for k in ('cli','writer') if samples[0][c][k] is not None} for c in cases}
     paired={}
-    for name,a,b,metric in [('cli4MinusSync','async4','sync','cli'),('writer4MinusSync','trace-async4','trace-sync','writer')]:
-        ds=[r[a][metric]-r[b][metric] for r in samples]
-        paired[name]={'median':med(ds),'positive':sum(d>0 for d in ds)}
+    for mode in ('cbDirect','cbBridge'):
+        for baseline in ('async4','sync'):
+            for metric in ('cli','writer'):
+                prefix='trace-' if metric=='writer' else ''
+                ds=[r[prefix+mode][metric]-r[prefix+baseline][metric] for r in samples]
+                paired[mode+'-'+baseline+'-'+metric]={'median':med(ds),'positive':sum(d>0 for d in ds)}
     print('RESULT',size,json.dumps(summary),json.dumps(paired),flush=True)
     out[size]=dict(summaryMs=summary,paired=paired,samplesMs=samples,metadata=metadata[size])
 P('writer.json').write_text(json.dumps(out,indent=2))
