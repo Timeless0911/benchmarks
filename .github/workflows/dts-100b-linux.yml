@@ -1,0 +1,58 @@
+name: 100-byte declaration writes on Linux
+on:
+  push:
+    branches: [david/linux-100b-writer-3-runners]
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    name: Linux runner ${{ matrix.replica }}
+    strategy:
+      fail-fast: false
+      matrix:
+        replica: [1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      UV_THREADPOOL_SIZE: '4'
+    defaults:
+      run:
+        working-directory: scripts/dts-100b
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+          package-manager-cache: false
+      - name: Verify files, machine and temporary filesystem
+        run: |
+          sha256sum -c SHA256SUMS
+          node -e "const os=require('node:os'); const env={node:process.version,platform:process.platform,arch:process.arch,cpu:os.cpus()[0].model,parallelism:os.availableParallelism(),tmp:os.tmpdir(),pool:process.env.UV_THREADPOOL_SIZE}; console.log('ENVIRONMENT',JSON.stringify(env)); if(env.node!=='v24.22.1'||env.platform!=='linux'||env.arch!=='x64'||env.parallelism<4)process.exit(1)"
+          uname -sr
+          echo "Image $ImageOS $ImageVersion"
+          sha256sum /proc/sys/kernel/random/boot_id
+          findmnt -T "$(node -p "require('node:os').tmpdir()")" -o TARGET,SOURCE,FSTYPE
+      - name: Run unchanged local benchmark
+        run: |
+          node bench.mjs
+          node -e "console.log('FORMAL_RESULTS',JSON.stringify(require('./results-v24.22.1.json')))"
+      - name: Measure async concurrency separately
+        run: node diagnostics.mjs
+      - name: Trace file operations outside timed trials
+        run: |
+          if ! command -v strace >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y strace; fi
+          mkdir -p "$RUNNER_TEMP/dts-traces"
+          for mode in sync async1 async4; do
+            strace -ff -y -e trace=openat,openat2,write,writev,pwrite64,close -o "$RUNNER_TEMP/dts-traces/$mode" node diagnostics.mjs "$mode"
+          done
+          python3 trace-summary.py "$RUNNER_TEMP/dts-traces"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dts-100b-runner-${{ matrix.replica }}
+          path: |
+            scripts/dts-100b/results-v24.22.1.json
+            scripts/dts-100b/diagnostics.json
+            scripts/dts-100b/trace-summary.json
