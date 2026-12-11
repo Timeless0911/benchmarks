@@ -1,0 +1,44 @@
+name: Declaration write concurrency sweep on Linux
+on:
+  push:
+    branches: [david/bench-linux-write-limits]
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    name: Linux runner ${{ matrix.replica }}
+    strategy:
+      fail-fast: false
+      matrix:
+        replica: [1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      UV_THREADPOOL_SIZE: '4'
+    defaults:
+      run:
+        working-directory: scripts/dts-100b
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+          package-manager-cache: false
+      - name: Verify files, machine and temporary filesystem
+        run: |
+          sha256sum -c SHA256SUMS
+          node -e "const os=require('node:os'); const env={node:process.version,platform:process.platform,arch:process.arch,cpu:os.cpus()[0].model,parallelism:os.availableParallelism(),tmp:os.tmpdir(),pool:process.env.UV_THREADPOOL_SIZE}; console.log('ENVIRONMENT',JSON.stringify(env)); if(env.node!=='v24.22.1'||env.platform!=='linux'||env.arch!=='x64'||env.parallelism<4)process.exit(1)"
+          uname -sr
+          echo "Image $ImageOS $ImageVersion"
+          sha256sum /proc/sys/kernel/random/boot_id
+          findmnt -T "$(node -p "require('node:os').tmpdir()")" -o TARGET,SOURCE,FSTYPE
+      - name: Compare seven write strategies
+        env:
+          REPLICA: ${{ matrix.replica }}
+        run: node limits.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: writer-limits-runner-${{ matrix.replica }}
+          path: scripts/dts-100b/limit-results.json
