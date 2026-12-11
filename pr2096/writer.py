@@ -17,7 +17,7 @@ shutil.rmtree(core/'dist')
 shutil.copytree(variants/'base/core',core/'dist')
 shutil.copyfile(variants/'base/rslib.js',core/'bin/rslib.js')
 shutil.rmtree(plugin/'dist')
-modes=['sync','async4','async8','async16','async32','async1000','allFiles']
+modes=['sync','async4','async8','async16','async32','async1000','allFiles'] + [f'cb{k}' for k in (4,8,16,32,1000)]
 cases=modes+['trace-'+m for m in modes]
 for case in cases:
     sync=case.endswith('sync')
@@ -50,10 +50,31 @@ for case in cases:
     }
 }"""+js[end:]
         else:
-            limit=int(case.split('async')[-1])
+            limit=int(re.search(r'(\d+)$',case)[1])
             old='Math.min(files.size, availableParallelism(), 4)'
             assert js.count(old)==1
             js=js.replace(old, f'Math.min(files.size, {limit})')
+        if 'cb' in case:
+            start=js.index('}, async ()=>{',js.index('async function writeOutputFiles(files)'))
+            end=js.index('    try {',start)
+            js=js[:start]+"""}, () => new Promise((resolve, reject) => {
+            function next(error) {
+                if (error) { stopped = true; reject(error); return; }
+                if (stopped) { resolve(); return; }
+                const item = entries.next();
+                if (item.done) { resolve(); return; }
+                const [file, contents] = item.value;
+                const dir = dirname(file);
+                let ready = directories.get(dir);
+                if (!ready) {
+                    ready = promises.mkdir(dir, {recursive: true});
+                    directories.set(dir, ready);
+                }
+                ready.then(() => node_fs.writeFile(file, contents, next)).catch(next);
+            }
+            next();
+        }));
+""" + js[end:]
         helper.write_text(js)
     if not trace: continue
     f=dst/'apiNew.js'
@@ -91,16 +112,21 @@ for mode in modes[1:]:
     helper=plugin/('dist-'+mode)/'e.js'
     js=helper.read_text()
     start='async function writeOutputFiles(files) {'
-    call='await promises.writeFile(file, contents);'
-    assert js.count(start)==js.count(call)==1
     temp=js.replace(start,start+'\n    let pending=0, peak=0;')
-    temp=temp.replace(call, 'peak=Math.max(peak,++pending); try {'+call+'} finally {--pending;}')
+    if mode.startswith('cb'):
+        call='() => node_fs.writeFile(file, contents, next)'
+        replacement='() => { peak=Math.max(peak, ++pending); node_fs.writeFile(file, contents, error => { --pending; next(error); }); }'
+    else:
+        call='await promises.writeFile(file, contents);'
+        replacement='peak=Math.max(peak,++pending); try {'+call+'} finally {--pending;}'
+    assert js.count(start)==js.count(call)==1
+    temp=temp.replace(call, replacement)
     end=temp.index('\n}',temp.index(start))
     helper.write_text(temp[:end]+'\n    console.log("PENDING_PEAK", peak);'+temp[end:])
     try:
         peaks[mode]=run(mode,probe=True)
     except AssertionError as e:
-        if mode not in ('allFiles','async1000') or 'EMFILE' not in str(e): raise
+        if mode not in ('allFiles','async1000','cb1000') or 'EMFILE' not in str(e): raise
         failed[mode]='EMFILE'
     finally:
         helper.write_text(js)
@@ -119,15 +145,15 @@ for c in cases:
     if digest is None: digest=h.hexdigest()
     assert digest==h.hexdigest()
 print('FILES',len(sizes),sum(sizes),statistics.median(sizes),max(sizes),flush=True)
-# Rotate and reverse position-balanced orders across rounds.
+# Use one position-balanced cycle.
 rows=[]
-# Balance all build positions, then repeat in reverse order.
+
 n=len(cases)
 offsets=[0]+[v for i in range(1,n//2) for v in (i,n-i)]+[n//2]
-for i in range(2*n):
-    order=[cases[(n+i)%len(cases)] for n in offsets]
-    if i>=n: order.reverse()
+for i in range(n):
+    order=[cases[(offset+i)%n] for offset in offsets]
     rows.append({c:run(c) for c in order})
+    if (i+1)%6==0: print("ROUNDS",i+1,"/",n,flush=True)
 med=statistics.median
 def summarize(values):
     q=statistics.quantiles(values,n=4,method='inclusive')
@@ -149,5 +175,15 @@ if 'async1000' in modes and 'allFiles' in modes:
         delta=[r[prefix+'async1000'][metric]-r[prefix+'allFiles'][metric] for r in rows]
         comparison[metric]=dict(pairedMedian=round(med(delta),3),faster=sum(x<0 for x in delta),n=len(delta))
 print('LIMIT_VS_ALL',json.dumps(comparison),flush=True)
+paired={}
+for k in (4,8,16,32,1000):
+    cb,p=f'cb{k}',f'async{k}'
+    if cb not in modes or p not in modes: continue
+    paired[k]={}
+    for metric in ('writer','cli'):
+        prefix='trace-' if metric=='writer' else ''
+        delta=[r[prefix+cb][metric]-r[prefix+p][metric] for r in rows]
+        paired[k][metric]=dict(pairedMedian=round(med(delta),3),faster=sum(x<0 for x in delta),n=len(delta))
+print('CALLBACK_VS_PROMISE',json.dumps(paired),flush=True)
 print('SUMMARY',json.dumps(summary),flush=True)
-P('writer.json').write_text(json.dumps(dict(summary=summary,limitVsAll=comparison,peaks=peaks,failed=failed,samples=rows,sha256=digest,totalBytes=sum(sizes),rounds=len(rows)),indent=2))
+P('writer.json').write_text(json.dumps(dict(summary=summary,limitVsAll=comparison,callbackVsPromise=paired,peaks=peaks,failed=failed,samples=rows,sha256=digest,totalBytes=sum(sizes),rounds=len(rows)),indent=2))

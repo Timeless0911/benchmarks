@@ -1,7 +1,7 @@
-name: 1000 writer loops vs 1000 file tasks
+name: Declaration writes with callback and promise concurrency
 on:
   push:
-    branches: [timeless0911/ts71-pr2096-ci-limit1000]
+    branches: [timeless0911/ts71-pr2096-ci-callback-sweep]
 permissions:
   contents: read
 jobs:
