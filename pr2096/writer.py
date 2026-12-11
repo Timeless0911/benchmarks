@@ -17,7 +17,7 @@ shutil.rmtree(core/'dist')
 shutil.copytree(variants/'base/core',core/'dist')
 shutil.copyfile(variants/'base/rslib.js',core/'bin/rslib.js')
 shutil.rmtree(plugin/'dist')
-modes=['sync','async4','async8','async16','async32','allFiles']
+modes=['sync','async4','async8','async16','async32','async1000','allFiles']
 cases=modes+['trace-'+m for m in modes]
 for case in cases:
     sync=case.endswith('sync')
@@ -100,7 +100,7 @@ for mode in modes[1:]:
     try:
         peaks[mode]=run(mode,probe=True)
     except AssertionError as e:
-        if mode!='allFiles' or 'EMFILE' not in str(e): raise
+        if mode not in ('allFiles','async1000') or 'EMFILE' not in str(e): raise
         failed[mode]='EMFILE'
     finally:
         helper.write_text(js)
@@ -142,5 +142,12 @@ for mode in modes:
         result[metric]=summarize(values)
         result[metric].update(pairedDiffMs=round(med(ds),3),fasterRounds=sum(d<0 for d in ds))
     summary[mode]=result
+comparison={}
+if 'async1000' in modes and 'allFiles' in modes:
+    for metric in ('writer','cli'):
+        prefix='trace-' if metric=='writer' else ''
+        delta=[r[prefix+'async1000'][metric]-r[prefix+'allFiles'][metric] for r in rows]
+        comparison[metric]=dict(pairedMedian=round(med(delta),3),faster=sum(x<0 for x in delta),n=len(delta))
+print('LIMIT_VS_ALL',json.dumps(comparison),flush=True)
 print('SUMMARY',json.dumps(summary),flush=True)
-P('writer.json').write_text(json.dumps(dict(summary=summary,peaks=peaks,failed=failed,samples=rows,sha256=digest,totalBytes=sum(sizes),rounds=len(rows)),indent=2))
+P('writer.json').write_text(json.dumps(dict(summary=summary,limitVsAll=comparison,peaks=peaks,failed=failed,samples=rows,sha256=digest,totalBytes=sum(sizes),rounds=len(rows)),indent=2))

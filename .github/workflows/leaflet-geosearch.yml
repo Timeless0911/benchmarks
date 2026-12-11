@@ -1,7 +1,7 @@
-name: Bounded vs all-file declaration writes
+name: 1000 writer loops vs 1000 file tasks
 on:
   push:
-    branches: [timeless0911/ts71-pr2096-ci-all-files]
+    branches: [timeless0911/ts71-pr2096-ci-limit1000]
 permissions:
   contents: read
 jobs:
